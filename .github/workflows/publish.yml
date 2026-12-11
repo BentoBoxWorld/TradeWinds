@@ -43,7 +43,7 @@ jobs:
       # requires, ships Java 25 bytecode like paper-api 26.x, while every
       # 1.21.x paper-api is Java 21: a 1.21.x server cannot load BentoBox at
       # all without a Java 25 JVM. Only 26.2 is actually playtested.
-      game_versions: "26.2,26.1.2,26.1.1,26.1"
+      game_versions: "26.4,26.3,26.2,26.1.2,26.1.1,26.1"
       version: ${{ inputs.version }}     # empty on release events -> falls back to the release tag
     secrets:
       HANGAR_API_KEY: ${{ secrets.HANGAR_API_KEY }}
