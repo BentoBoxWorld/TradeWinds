@@ -122,6 +122,8 @@ jobs:
           #
           # Only 26.2 is actually PLAYTESTED.
           game-versions: |-
+            26.4
+            26.3
             26.2
             26.1.2
             26.1.1
