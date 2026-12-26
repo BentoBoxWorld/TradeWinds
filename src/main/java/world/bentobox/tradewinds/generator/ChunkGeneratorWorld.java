@@ -1,5 +1,6 @@
 package world.bentobox.tradewinds.generator;
 
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -144,19 +145,11 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
         // can go in as one region fill rather than block by block - with rifts
         // reaching this far down, that is the difference between 256 columns of
         // a few blocks each and 256 columns of sixty
-        int[] floorTops = new int[256];
-        int lowest = Integer.MAX_VALUE;
-        for (int x = 0; x < 16; x++) {
-            for (int z = 0; z < 16; z++) {
-                int top = floorTopAt(worldInfo, wc, floor, engine, (chunkX << 4) + x, (chunkZ << 4) + z);
-                floorTops[(x << 4) | z] = top;
-                lowest = Math.min(lowest, top);
-            }
-        }
+        int[] floorTops = floorTops(worldInfo, wc, floor, engine, chunkX, chunkZ);
         // Stop the bulk fill short of the shallowest column so every column
         // still lays its own surface layers - a flat chunk (a market plaza, or
         // dead level sea floor) would otherwise come out as bare base rock
-        int baseTop = Math.max(minHeight + 1, lowest - ROCK_BAND);
+        int baseTop = baseTop(minHeight, floorTops);
         if (overworld) {
             int slateTop = Math.clamp(DEEPSLATE_TOP, minHeight + 1, baseTop);
             chunkData.setRegion(0, minHeight + 1, 0, 16, slateTop, 16, Material.DEEPSLATE);
@@ -174,6 +167,81 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
         if (!overworld) {
             roofOver(chunkData, worldInfo, wc);
         }
+    }
+
+    /**
+     * Gives the land its materials back on Minecraft 26.4 and later.
+     * <p>
+     * From 26.4 the server only takes the shape of the land from
+     * {@link #generateNoise}: solid blocks placed there become stone, and in the
+     * interstice anything from Y 128 up is lost. Blocks placed here are kept. The
+     * carvers have already run by now, so what they cut out is left open.
+     * <p>
+     * Older servers keep the blocks from {@link #generateNoise}, which shows in the
+     * bedrock floor, and have nothing to do here.
+     */
+    @Override
+    public void generateSurface(@NonNull WorldInfo worldInfo, @NonNull Random random, int chunkX, int chunkZ,
+            @NonNull ChunkData chunkData) {
+        WorldConfig wc = seaConfig.get(worldInfo.getEnvironment());
+        int minHeight = worldInfo.getMinHeight();
+        if (wc == null || chunkData.getType(0, minHeight, 0) == Material.BEDROCK) {
+            return;
+        }
+        boolean overworld = worldInfo.getEnvironment() == Environment.NORMAL;
+        Seabed floor = seabed(worldInfo);
+        OceanEngine engine = overworld ? addon.getOceanEngine(worldInfo.getSeed()) : null;
+        chunkData.setRegion(0, minHeight, 0, 16, minHeight + 1, 16, Material.BEDROCK);
+        int[] floorTops = floorTops(worldInfo, wc, floor, engine, chunkX, chunkZ);
+        int baseTop = baseTop(minHeight, floorTops);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                restoreColumn(chunkData, worldInfo, wc, floor, engine, x, z, (chunkX << 4) + x, (chunkZ << 4) + z,
+                        baseTop, floorTops[(x << 4) | z]);
+            }
+        }
+        if (!overworld) {
+            roofOver(chunkData, worldInfo, wc);
+        }
+    }
+
+    private void restoreColumn(ChunkData chunkData, WorldInfo worldInfo, WorldConfig wc, Seabed floor,
+            OceanEngine engine, int x, int z, int worldX, int worldZ, int baseTop, int floorTop) {
+        ColumnPlan plan = engine == null ? null : engine.columnPlanAt(worldX, worldZ).orElse(null);
+        boolean land = floorTop > wc.seaHeight() + 1;
+        int depth = wc.seaHeight() - floorTop;
+        double sediment = floor.sedimentAt(worldX, worldZ);
+        SurfaceKind surface = land && engine != null ? engine.surfaceKindAt(worldX, worldZ) : SurfaceKind.GRASS;
+        for (int y = worldInfo.getMinHeight() + 1; y < floorTop; y++) {
+            Material type = chunkData.getType(x, y, z);
+            Material base = engine == null ? Material.NETHERRACK : baseRock(y);
+            if (!type.isAir() && type != Material.WATER && type != Material.LAVA) {
+                chunkData.setBlock(x, y, z, y < baseTop ? base
+                        : columnMaterial(worldInfo, y, floorTop, land, depth, sediment, plan, surface));
+            }
+        }
+    }
+
+    /**
+     * Height of the floor in every column of a chunk, indexed by x * 16 + z.
+     */
+    private int[] floorTops(WorldInfo worldInfo, WorldConfig wc, Seabed floor, OceanEngine engine, int chunkX,
+            int chunkZ) {
+        int[] floorTops = new int[256];
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                floorTops[(x << 4) | z] = floorTopAt(worldInfo, wc, floor, engine, (chunkX << 4) + x,
+                        (chunkZ << 4) + z);
+            }
+        }
+        return floorTops;
+    }
+
+    /**
+     * Where the bulk rock of a chunk ends and its columns start.
+     */
+    private static int baseTop(int minHeight, int[] floorTops) {
+        return Math.max(minHeight + 1, Arrays.stream(floorTops).min().orElseThrow() - ROCK_BAND);
     }
 
     /**
