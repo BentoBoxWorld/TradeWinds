@@ -129,6 +129,61 @@ class ChunkGeneratorWorldTest extends CommonTestSetup {
     }
 
     /**
+     * Do to the noise stage what a 26.4 server does: solid blocks turn to stone, the
+     * nether loses everything from Y 128 up, and the carvers run before the surface stage.
+     */
+    private void assertSurfaceRestoresMaterials(Environment env) {
+        ChunkGeneratorWorld gen = new ChunkGeneratorWorld(addon);
+        RecordingChunkData expected = generate(gen, env, SEED, 40, 40);
+        RecordingChunkData chunk = new RecordingChunkData();
+        expected.blocks.forEach((k, m) -> chunk.blocks.put(k,
+                m == Material.WATER || m == Material.AIR ? m : Material.STONE));
+        if (env == Environment.NETHER) {
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    for (int y = 128; y < 320; y++) {
+                        chunk.blocks.remove(RecordingChunkData.key(x, y, z));
+                    }
+                }
+            }
+        }
+        // One carved block, and one that the carver flooded
+        for (RecordingChunkData r : java.util.List.of(expected, chunk)) {
+            r.blocks.put(RecordingChunkData.key(3, -40, 3), Material.AIR);
+            r.blocks.put(RecordingChunkData.key(4, -40, 3), Material.WATER);
+        }
+        assertNotEquals(expected.blocks, chunk.blocks);
+
+        gen.generateSurface(worldInfo(env, SEED), new Random(SEED), 40, 40, chunkData(chunk));
+
+        assertEquals(expected.blocks, chunk.blocks);
+    }
+
+    @Test
+    void testSurfaceRestoresOceanMaterials() {
+        assertSurfaceRestoresMaterials(Environment.NORMAL);
+    }
+
+    @Test
+    void testSurfaceRestoresIntersticeMaterials() {
+        assertSurfaceRestoresMaterials(Environment.NETHER);
+    }
+
+    /**
+     * Before 26.4 the noise stage keeps its materials, and the surface stage has nothing to do.
+     */
+    @Test
+    void testSurfaceLeavesOlderServersAlone() {
+        ChunkGeneratorWorld gen = new ChunkGeneratorWorld(addon);
+        RecordingChunkData chunk = generate(gen, Environment.NORMAL, SEED, 40, 40);
+        ChunkData cd = chunkData(chunk);
+        gen.generateSurface(worldInfo(Environment.NORMAL, SEED), new Random(SEED), 40, 40, cd);
+        org.mockito.Mockito.verify(cd, org.mockito.Mockito.never()).setBlock(org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.any(Material.class));
+    }
+
+    /**
      * The Y of the topmost solid floor block in a column, found by sounding
      * down from the sea surface the way a lead line would.
      */
